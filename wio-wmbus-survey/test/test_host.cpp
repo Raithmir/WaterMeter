@@ -161,11 +161,11 @@ int main() {
     if (r2 == Result::OK) { printf("  corruption not detected!\n"); fails++; }
   }
   {
-    // A label read off a meter: H25XA036488 is broadcast as 217e06c8 (bytes 8-9 as wmbusmeters reads them).
+    // A label read off a meter: H25XA012345 is broadcast as 217da879 (bytes 8-9 as wmbusmeters reads them).
     char serial[12];
-    bool ok = izarSerial("SAP", 0x217E06C8, 0x60, 0x04, serial) && !strcmp(serial, "H25XA036488") &&
-              !izarSerial("DME", 0x217E06C8, 0x60, 0x04, serial);
-    printf("serial H25XA036488 -> %s %s\n", serial, ok ? "PASS" : "FAIL");
+    bool ok = izarSerial("SAP", 0x217DA879, 0x60, 0x04, serial) && !strcmp(serial, "H25XA012345") &&
+              !izarSerial("DME", 0x217DA879, 0x60, 0x04, serial);
+    printf("serial H25XA012345 -> %s %s\n", serial, ok ? "PASS" : "FAIL");
     fails += !ok;
   }
   fails += c1Tests();

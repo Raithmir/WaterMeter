@@ -54,11 +54,11 @@
 </head>
 <body>
 <h1>Meter ID from the number on your meter</h1>
-<p>For Diehl IZAR water meters with a number like <code>H25XA036488</code> printed on them: one letter, two digits, two letters, then six digits. The gateway config needs the meter's radio ID, and on these meters it's a different way of writing the same number.</p>
+<p>For Diehl IZAR water meters with a number like <code>H25XA012345</code> printed on them: one letter, two digits, two letters, then six digits. The gateway config needs the meter's radio ID, and on these meters it's a different way of writing the same number.</p>
 
 <div class="panel">
   <label for="serial">Number printed on the meter</label>
-  <input id="serial" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="H25XA036488">
+  <input id="serial" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="H25XA012345">
   <p id="msg" class="note" aria-live="polite">Spaces and dashes are fine.</p>
   <div id="result" hidden>
     <div class="id"><code id="id"></code><button id="copy" type="button">Copy</button></div>
@@ -69,7 +69,7 @@
 
 <p class="note"><strong>If the gateway never shows a reading</strong> with this ID, your meter isn't one of these, and you'll need to find its ID with the survey firmware instead. Only meters that wmbusmeters lists with manufacturer <code>SAP</code> carry their number this way.</p>
 
-<p class="note">How it works: the year and the six-digit serial together (<code>25</code> + <code>036488</code> = 25036488) are the ID in hexadecimal (<code>017E06C8</code>). The diameter letter (<code>A</code>) sets the top three bits of it (<code>01</code> → <code>21</code>), giving <code>0x217E06C8</code>. The other two letters aren't part of the ID. Worked out from <a href="https://github.com/wmbusmeters/wmbusmeters/blob/master/src/driver_izar.cc">wmbusmeters' IZAR driver</a>, and checked against its test meters:</p>
+<p class="note">How it works: the year and the six-digit serial together (<code>25</code> + <code>012345</code> = 25012345) are the ID in hexadecimal (<code>017DA879</code>). The diameter letter (<code>A</code>) sets the top three bits of it (<code>01</code> → <code>21</code>), giving <code>0x217DA879</code>. The other two letters aren't part of the ID. Worked out from <a href="https://github.com/wmbusmeters/wmbusmeters/blob/master/src/driver_izar.cc">wmbusmeters' IZAR driver</a>, and checked against its test meters:</p>
 <table>
   <tr><td>C19UA145842</td><td>→ 0x21242472</td></tr>
   <tr><td>H19CA159196</td><td>→ 0x2124589C</td></tr>
@@ -83,7 +83,7 @@
 function idFromSerial(text) {
   const s = text.toUpperCase().replace(/[\s\-_./]/g, '');
   const m = /^([A-Z])(\d{2})([A-Z])([A-Z])(\d{6})$/.exec(s);
-  if (!m) return { error: 'Expected one letter, two digits, two letters, six digits, e.g. H25XA036488.' };
+  if (!m) return { error: 'Expected one letter, two digits, two letters, six digits, e.g. H25XA012345.' };
   const digits = Number(m[2] + m[5]);
   if (digits > 0x03FFFFFF) return { error: `A year of ${m[2]} can't be right for this kind of meter.` };
   const id = ((((m[4].charCodeAt(0) - 64) & 7) << 29) | digits) >>> 0;

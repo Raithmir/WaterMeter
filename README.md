@@ -54,7 +54,7 @@ Your meter's ID is 8 characters long and uses the digits 0–9 and letters A–F
 
 ### Shortcut: work it out from the number on your meter
 
-If your meter is a Diehl IZAR with a number like `H25XA036488` printed on it (one letter, two digits, two letters, six digits), type that number into the **[meter ID converter](https://raithmir.github.io/WaterMeter/meter-id/)**. On these meters the ID is the same number written a different way, so you can skip the survey and go straight to [Step 2](#step-2-set-up-the-gateway).
+If your meter is a Diehl IZAR with a number like `H25XA012345` printed on it (one letter, two digits, two letters, six digits), type that number into the **[meter ID converter](https://raithmir.github.io/WaterMeter/meter-id/)**. On these meters the ID is the same number written a different way, so you can skip the survey and go straight to [Step 2](#step-2-set-up-the-gateway).
 
 If the gateway then never shows a reading, your meter stores its ID differently. Come back and do the survey below.
 

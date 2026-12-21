@@ -245,7 +245,7 @@ inline bool decodeIzar(const Telegram &t, uint32_t &litres, uint32_t *billing = 
   return false;
 }
 
-// Number printed on a Sappel-made IZAR meter, e.g. "H25XA036488": supplier letter, year made,
+// Number printed on a Sappel-made IZAR meter, e.g. "H25XA012345": supplier letter, year made,
 // type and diameter letters, then a 6-digit serial. It's coded in the plain header of frames
 // with manufacturer SAP: address bytes 4-7 (id) plus the version and type bytes (8-9), which
 // such frames reuse for the letters. wmbusmeters driver_izar decodes it only for these frames,
