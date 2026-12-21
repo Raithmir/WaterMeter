@@ -22,7 +22,7 @@ Back to Meshtastic any time via https://flasher.meshtastic.org
 - Joystick up/down: select meter
 - Joystick press: list / detail view
 - Joystick left/right (detail view): set house number. Hold to repeat. An unlabelled meter starts next to the last number you used. Stepping to 0 removes the label.
-- Detail view, second line: for IZAR meters made by Sappel (manufacturer `SAP`), the number printed on the meter, e.g. `H25XA036488`, so you can check you're labelling the right one. Other meters show manufacturer and radio mode there.
+- Detail view, second line: for IZAR meters made by Sappel (manufacturer `SAP`), the number printed on the meter, e.g. `H25XA012345`, so you can check you're labelling the right one. Other meters show manufacturer and radio mode there.
 - Detail view, `used 1234 l/6d 205 l/d`: water used since the meter's last walk (from the history rows), over how long, and per day. A steady high rate with no leak alarm is worth a look (a dripping overflow, say). It shows from a meter's second walk. `pos 5 fixes +-4m` = position quality; the coordinates are in `survey.csv` and on the phone map
 - Joystick left (list view): settings screen (see below; right goes back)
 - Joystick right (list view): diagnostics screen (any of left/right/press goes back)
@@ -61,7 +61,7 @@ The phone page is at **https://raithmir.github.io/WaterMeter/wio-wmbus-survey/we
 With a phone watching, the screen is kept up to date for it even while the tracker's own screen is off, and buttons pressed on the page don't turn the tracker's screen on. The link needs the pairing code, so nobody else nearby can connect. The console uses the standard Nordic UART service, so BLE serial terminal apps (e.g. nRF Toolbox, Serial Bluetooth Terminal) work too once paired.
 
 ## Publishing for residents
-Publish (Files tab) takes `survey.csv` and `history.csv` from the tracker and sends them, with the house label column removed on the phone, to a Google Sheet. Residents open the **residents' view**, the phone page with `?view` on the end (https://raithmir.github.io/WaterMeter/wio-wmbus-survey/web/?view). It fills the window with the map of the published survey and a side panel (below the map on a phone): an overview with the meters leaking now, and, for the meter clicked or found by the number printed on it (or its ID), its reading, alarms in plain words (with what to do about a leak), how old the reading is, its litres-per-day chart, and how that compares with the middle of the survey and typical UK households of 1, 2 and 4 people (`HOUSEHOLDS` in `web/index.html`). A meter has its own link, `?view&m=H25XA036488`, which "Copy link to this meter" copies. The map can be coloured by status or by use, switched to aerial photos, and shows where you are (◎). Zoomed in, each dot is labelled with the end of its number; a meter's position circle shows only once it's selected. It needs no Bluetooth, so it works on any phone, iPhone included. Each publish replaces the survey and adds the history rows not already there, so deleting `history.csv` on the tracker doesn't remove published history. The walk track and `raw.csv` aren't published.
+Publish (Files tab) takes `survey.csv` and `history.csv` from the tracker and sends them, with the house label column removed on the phone, to a Google Sheet. Residents open the **residents' view**, the phone page with `?view` on the end (https://raithmir.github.io/WaterMeter/wio-wmbus-survey/web/?view). It fills the window with the map of the published survey and a side panel (below the map on a phone): an overview with the meters leaking now, and, for the meter clicked or found by the number printed on it (or its ID), its reading, alarms in plain words (with what to do about a leak), how old the reading is, its litres-per-day chart, and how that compares with the middle of the survey and typical households of 1 to 5 people, with what each costs a year (`HOUSEHOLDS` and `TARIFF` in `web/index.html`, from the local water bill). A meter has its own link, `?view&m=H25XA012345`, which "Copy link to this meter" copies. The map can be coloured by status or by use, switched to aerial photos, and shows where you are (◎). Zoomed in, each dot is labelled with the end of its number; a meter's position circle shows only once it's selected. It needs no Bluetooth, so it works on any phone, iPhone included. Each publish replaces the survey and adds the history rows not already there, so deleting `history.csv` on the tracker doesn't remove published history. The walk track and `raw.csv` aren't published.
 
 One-time setup, in your Google account:
 1. Make a new Google Sheet, e.g. "Water meter survey". Extensions → Apps Script; replace the code with [`publish/Code.gs`](publish/Code.gs) and save.
@@ -84,7 +84,7 @@ Top line: `41/48 S9 3.92V` = meters heard since power-on / meters in the table (
 ## Hunt page
 For finding which house a meter belongs to. From a meter's detail view, press the user button:
 
-    217e06c8  House 12
+    217da879  House 12
          -64 dBm
     [██████████|░░░░░]
     peak -58  x14
@@ -107,7 +107,7 @@ Each meter keeps its 5 strongest GPS-tagged receptions. Only receptions with a f
 - Labels (and keys) → internal flash: 3 s after the last edit
 
 ## Files
-- `survey.csv`: one row per meter, latest state (same columns as the serial `d` dump, strongest meters first). IZAR meters also report `billing_litres` + `billing_date` (the reading the meter stored on the billing date the water company set, 31 Dec on ours, so reading − billing = use since then; blank until a new meter reaches its first billing date; wmbusmeters calls these "last month"), `battery_years` left and `period_s` between broadcasts. `used_litres`, `used_days` and `litres_per_day` are the use since the meter's last walk, as on the detail view (blank until its second walk). `serial` is the number printed on the meter (e.g. `H25XA036488`, see [Printed serial numbers](#printed-serial-numbers-izar)); only Sappel-made IZAR meters (manufacturer `SAP`) carry it, so it's blank for the rest.
+- `survey.csv`: one row per meter, latest state (same columns as the serial `d` dump, strongest meters first). IZAR meters also report `billing_litres` + `billing_date` (the reading the meter stored on the billing date the water company set, 31 Dec on ours, so reading − billing = use since then; blank until a new meter reaches its first billing date; wmbusmeters calls these "last month"), `battery_years` left and `period_s` between broadcasts. `used_litres`, `used_days` and `litres_per_day` are the use since the meter's last walk, as on the detail view (blank until its second walk). `serial` is the number printed on the meter (e.g. `H25XA012345`, see [Printed serial numbers](#printed-serial-numbers-izar)); only Sappel-made IZAR meters (manufacturer `SAP`) carry it, so it's blank for the rest.
 - `history.csv`: one row per meter per walk: `utc,id,label,mfct,type,litres,billing_litres,billing_date,alarms,battery_years,rssi,serial` (files started before these were renamed keep the old `last_month_*` header names; the columns are the same. Files started before `serial` was added keep their header without it, and newer rows have it as an extra last column). A meter heard again within 6 h counts as the same walk, even across a power cycle; an alarm change always adds a row. Rows need GPS time, so meters heard before the first fix are logged when it arrives, stamped with that time.
 - `track.csv`: where you walked, `utc,lat,lon`, a point every 5 m (`TRACK_STEP_M`) while the GPS has a fix with HDOP 5 or better (`TRACK_MAX_HDOP`; looser than for meter positions, so the track starts sooner after leaving home). Points wait in RAM and are appended once you have stood still for a minute (so switch off after getting home, not on the doorstep), at most 5 minutes later while walking, or when a computer is plugged in. A power cut mid-walk can lose the last few minutes of it.
 - `raw.csv`: for meters whose reading isn't decoded, one raw telegram per walk (hex, CRCs removed, the form wmbusmeters accepts), with the radio mode. Before a GPS fix the time is left blank.
@@ -117,7 +117,7 @@ History and raw rows are collected in RAM (and saved in the survey snapshots) an
 ## Printed serial numbers (IZAR)
 Sappel-made IZAR meters (manufacturer `SAP`) don't broadcast a separate serial number. Their printed number is packed into the radio address, so the tracker works it out from the header, the same way wmbusmeters' `izar` driver does. It appears in `survey.csv`, `history.csv`, the `d` dump and on the meter's detail screen. Other meters leave it blank.
 
-    H 25 X A 036488
+    H 25 X A 012345
     │ │  │ │ └ serial, 6 digits
     │ │  │ └ diameter code letter
     │ │  └ meter type code letter
@@ -126,19 +126,19 @@ Sappel-made IZAR meters (manufacturer `SAP`) don't broadcast a separate serial n
 
 The letters are the maker's codes; the tracker only reproduces them, it doesn't say what they stand for. Meters from the same batch share a prefix, e.g. all the meters on our street start with `H25VA`.
 
-**Meter ID and header → serial.** The tracker's `id` (e.g. `217e06c8`) is the 4 address bytes as wmbusmeters prints them. `ver` and `type` are the next two header bytes, which SAP frames reuse for the letters. So on these meters the `type` shown (`water (04)`) comes from the supplier letter, not from a real device type. Letters count from `A` = 1:
+**Meter ID and header → serial.** The tracker's `id` (e.g. `217da879`) is the 4 address bytes as wmbusmeters prints them. `ver` and `type` are the next two header bytes, which SAP frames reuse for the letters. So on these meters the `type` shown (`water (04)`) comes from the supplier letter, not from a real device type. Letters count from `A` = 1:
 
-- year and serial = `id & 0x03FFFFFF` in decimal, 8 digits: the first 2 are the year, the last 6 the serial (`0x017e06c8` = 25036488 → `25`, `036488`)
+- year and serial = `id & 0x03FFFFFF` in decimal, 8 digits: the first 2 are the year, the last 6 the serial (`0x017da879` = 25012345 → `25`, `012345`)
 - supplier = `((type & 0x0F) << 1) | (ver >> 7)` (4, 0x60 → 8 = `H`)
 - type letter = `(ver & 0x7C) >> 2` (0x60 → 24 = `X`)
-- diameter = `((ver & 0x03) << 3) | (id >> 29)` (0x60, 0x217e06c8 → 1 = `A`)
+- diameter = `((ver & 0x03) << 3) | (id >> 29)` (0x60, 0x217da879 → 1 = `A`)
 
 **Serial → meter ID.** This lets you find a meter in the survey from the number on its label. The [meter ID converter](https://raithmir.github.io/WaterMeter/meter-id/) does this for you (source in [`meter-id/`](../meter-id/)). With supplier `s`, type letter `k` and diameter `d` as numbers (`A` = 1) and `n` = year × 1000000 + serial:
 
-- `id = ((d & 7) << 29) | n`: `H25XA036488` → `(1 << 29) | 25036488` = `217e06c8`
+- `id = ((d & 7) << 29) | n`: `H25XA012345` → `(1 << 29) | 25012345` = `217da879`
 - `ver = ((s & 1) << 7) | (k << 2) | (d >> 3)` = `60`, and the low 4 bits of `type` = `s >> 1` = `4`
 
-In practice only the ID matters. For a diameter letter `A`, `id` = `0x20000000 + n`. For example, `H25VA994697` → 25994697 = `0x018ca5c9` → `218ca5c9` (Python: `'%08x' % (0x20000000 + 25994697)`).
+In practice only the ID matters. For a diameter letter `A`, `id` = `0x20000000 + n`. For example, `H25VA054321` → 25054321 = `0x017e4c71` → `217e4c71` (Python: `'%08x' % (0x20000000 + 25054321)`).
 
 ## USB drive
 Plug into a computer and a read-only drive called `WMBUS` appears with the files above. `survey.csv` is written, and waiting log rows appended, at the moment you plug in.

@@ -150,11 +150,11 @@
     background: rgba(248, 81, 73, .08); font-size: 13px; line-height: 1.5; }
   .callout.past { border-color: var(--line); background: var(--bg); }
   .callout p { margin: 6px 0 0; }
-  .cmp { display: grid; grid-template-columns: auto 1fr auto; gap: 5px 10px; align-items: center; font-size: 13px; }
+  .cmp { display: grid; grid-template-columns: auto 1fr auto auto; gap: 5px 10px; align-items: center; font-size: 13px; }
   .cmp i { display: block; height: 10px; border-radius: 3px; background: #484f58; }
   .cmp .me { font-weight: 600; }
   .cmp .me i { background: var(--accent); }
-  .cmp span:last-child, .cmp .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .cmp .n { text-align: right; font-variant-numeric: tabular-nums; }
   .gw { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
   .gw a, #pubside a { color: var(--accent); }
   @media (max-width: 760px) {
@@ -272,7 +272,7 @@
 <section id="maptab" class="tab" hidden>
   <form class="cmd pub" id="find">
     <input id="findq" autocomplete="off" autocapitalize="characters" spellcheck="false"
-      placeholder="Your meter number, e.g. H25XA036488" aria-label="Number on your meter">
+      placeholder="Your meter number, e.g. H25XA012345" aria-label="Number on your meter">
     <button>Find</button>
   </form>
   <div class="row own">
@@ -1151,8 +1151,14 @@ async function startPublic() {
     status.textContent = `Couldn't load the survey: ${e.message}.`;
   }
 }
-// Typical household use, litres a day (Southern Water's and Clearscore's figures for the UK).
-const HOUSEHOLDS = [['1 person', 178], ['2 people', 274], ['4 people', 438]];
+// Typical household use, litres a day: the guide figures on the local water bill (142 per person).
+const HOUSEHOLDS = [['1 person', 142], ['2 people', 284], ['3 people', 426], ['4 people', 568], ['5 people', 710]];
+// Local charges from a 2026 bill: per m³, and per day whatever the use. Sewerage is charged on 95% of
+// the water (5% is taken as not returned to the sewer).
+const TARIFF = { water: 2.1838, sewerage: 2.9761, returned: 0.95, standing: 0.1333 + 0.3269 };
+const perM3 = () => TARIFF.water + TARIFF.sewerage * TARIFF.returned;
+const yearly = (lpd) => lpd * 365 / 1000 * perM3() + 365 * TARIFF.standing;  // £ a year
+const pounds = (v) => '£' + Math.round(v).toLocaleString();
 
 // Average litres a day over all the meter's walks, or NaN before its second walk.
 function avgPerDay(id) {
@@ -1216,11 +1222,17 @@ function compare(id) {
   const items = [['This meter', me, true], ...(isNaN(med) ? [] : [['Middle of the survey', med]]),
     ...HOUSEHOLDS.map(([t, v]) => [`Typical ${t}`, v])];
   const max = Math.max(...items.map((x) => x[1]));
-  box.innerHTML = '<h3>Compared with</h3><div class="cmp">' + items.map(([t, v, me]) =>
-    `<span class="${me ? 'me' : ''}">${esc(t)}</span><span class="${me ? 'me' : ''}"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span>` +
-    `<span class="n${me ? ' me' : ''}">${Math.round(v)} l/day</span>`).join('') + '</div>' +
-    '<p class="note">Typical household figures are UK averages. A garden, a bath every day or someone at home all ' +
-    'day can each add a lot.</p>';
+  const c = (me) => (me ? ' me' : '');
+  box.innerHTML = `<h3>Compared with</h3><p class="usesum">At this meter's use, water and sewerage come to about ` +
+    `<b>${pounds(yearly(me))}</b> a year (${pounds(yearly(me) / 12)} a month).</p>` +
+    '<div class="cmp"><span></span><span></span><span class="n">l/day</span><span class="n">£/year</span>' +
+    items.map(([t, v, me]) =>
+    `<span class="${c(me)}">${esc(t)}</span><span class="${c(me)}"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span>` +
+    `<span class="n${c(me)}">${Math.round(v)}</span><span class="n${c(me)}">${pounds(yearly(v))}</span>`).join('') +
+    '</div><p class="note">Typical household figures are the guide on local water bills (142 litres per person a ' +
+    'day). A garden, a bath every day or someone at home all day can each add a lot. Costs use the local 2026 ' +
+    `charges: £${perM3().toFixed(2)} per m³ for water and sewerage together, plus ` +
+    `${pounds(365 * TARIFF.standing)} a year in standing charges. A home that isn't on mains sewerage pays less.</p>`;
 }
 function setMeterParam(id) {
   const p = new URLSearchParams(location.search);
@@ -1238,7 +1250,7 @@ function overview(rows) {
   const unplaced = rows.length - rows.filter((r) => r.lat && r.lon).length;
   const med = surveyMedian();
   $('#typical').textContent = (latestHeard ? `Last walk ${fmtDate(latestHeard)}. ` : '') + (isNaN(med) ? ''
-    : `The middle meter on the survey uses about ${Math.round(med)} litres a day; a typical UK home of two uses ` +
+    : `The middle meter on the survey uses about ${Math.round(med)} litres a day; a typical home of two uses ` +
       `about ${HOUSEHOLDS[1][1]}.`);
   $('#pubstatus').textContent = unplaced === 1 ? '1 meter has no position yet, so isn\'t on the map.'
     : unplaced ? `${unplaced} meters have no position yet, so aren't on the map.` : '';
