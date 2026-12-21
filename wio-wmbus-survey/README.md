@@ -68,7 +68,7 @@ One-time setup, in your Google account:
 2. Project Settings (gear) → Script Properties → add `KEY`, with a long random value: the publish password.
 3. Deploy → New deployment → type Web app, Execute as **Me**, Who has access **Anyone** → Deploy, and allow access. Copy the web app URL (`https://script.google.com/macros/s/…/exec`).
 4. On the phone page, press Publish (or "set up" beside it) and enter the URL and key; the phone remembers them.
-5. Put the URL in `PUBLISHED_URL` near the top of `web/index.html`, so plain `?view` finds it. Until then, "residents' view" beside Publish opens `?view=<URL>`.
+5. Put the URL in `PUBLISHED_URL` near the top of `web/index.html`, so plain `?view` finds it (done for this project's sheet). Until then, "residents' view" beside Publish opens `?view=<URL>`.
 
 The sheet holds what was published (tabs `survey` and `history`); edit or clear rows there to take something down. After changing `Code.gs`, Deploy → Manage deployments → edit → New version, which keeps the URL.
 

@@ -242,7 +242,7 @@ const NUS_TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';  // tracker -> phone
 const $ = (s) => document.querySelector(s);
 // Where the Publish button sends the survey and the residents' view (?view) reads it: the Apps Script
 // web app of publish/Code.gs. ?view=<web app URL> reads another one (handy before this is set).
-const PUBLISHED_URL = '';
+const PUBLISHED_URL = 'https://script.google.com/macros/s/AKfycbzoRsGjNPMtE-RmP1F4wGScgoi6KKYhtG6z-_7q-B82TSPL9N6y-4On65j5aq7V0jsC/exec';
 const WEB_APP = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
 const params = new URLSearchParams(location.search);
 const PUBLIC = params.has('view');
