@@ -25,6 +25,7 @@ There's also a separate, more capable survey for the **Seeed Wio Tracker L1 Pro*
 - A hunt page that beeps faster as you get closer to a meter, to find which house it belongs to
 - Results saved across walks, with water used per day between walks
 - A **[phone page](https://raithmir.github.io/WaterMeter/wio-wmbus-survey/web/)** over Bluetooth: control the tracker, download its files, see every meter on a map, and chart a meter's use
+- Publish the survey, without house labels, for residents to look up their own meter: see [Publishing for residents](wio-wmbus-survey/README.md#publishing-for-residents)
 
 To install it, download `wio-tracker-survey.uf2` from the [latest release](https://github.com/Raithmir/WaterMeter/releases/latest), double-tap the tracker's reset button so it shows up as a USB drive, and copy the file onto it. This replaces Meshtastic, which you can put back any time from [flasher.meshtastic.org](https://flasher.meshtastic.org).
 

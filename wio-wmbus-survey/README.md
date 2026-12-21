@@ -60,6 +60,18 @@ The phone page is at **https://raithmir.github.io/WaterMeter/wio-wmbus-survey/we
 
 With a phone watching, the screen is kept up to date for it even while the tracker's own screen is off, and buttons pressed on the page don't turn the tracker's screen on. The link needs the pairing code, so nobody else nearby can connect. The console uses the standard Nordic UART service, so BLE serial terminal apps (e.g. nRF Toolbox, Serial Bluetooth Terminal) work too once paired.
 
+## Publishing for residents
+Publish (Files tab) takes `survey.csv` and `history.csv` from the tracker and sends them, with the house label column removed on the phone, to a Google Sheet. Residents open the **residents' view**, the phone page with `?view` on the end (https://raithmir.github.io/WaterMeter/wio-wmbus-survey/web/?view). It shows only the Map and Usage tabs, with the published survey, and a box where they can type the number printed on their meter (or its ID) to go to it. It needs no Bluetooth, so it works on any phone, iPhone included. Each publish replaces the survey and adds the history rows not already there, so deleting `history.csv` on the tracker doesn't remove published history. The walk track and `raw.csv` aren't published.
+
+One-time setup, in your Google account:
+1. Make a new Google Sheet, e.g. "Water meter survey". Extensions → Apps Script; replace the code with [`publish/Code.gs`](publish/Code.gs) and save.
+2. Project Settings (gear) → Script Properties → add `KEY`, with a long random value: the publish password.
+3. Deploy → New deployment → type Web app, Execute as **Me**, Who has access **Anyone** → Deploy, and allow access. Copy the web app URL (`https://script.google.com/macros/s/…/exec`).
+4. On the phone page, press Publish (or "set up" beside it) and enter the URL and key; the phone remembers them.
+5. Put the URL in `PUBLISHED_URL` near the top of `web/index.html`, so plain `?view` finds it. Until then, "residents' view" beside Publish opens `?view=<URL>`.
+
+The sheet holds what was published (tabs `survey` and `history`); edit or clear rows there to take something down. After changing `Code.gs`, Deploy → Manage deployments → edit → New version, which keeps the URL.
+
 ## List view
 Top line: `41/48 S9 3.92V` = meters heard since power-on / meters in the table (with Show set to not heard: `7 left`; unlabelled: `5 unlab`), GPS satellites used in the fix (`S-` = GPS switched off), battery (`LOW` below 3.5 V), `BT` while a phone is connected.
 

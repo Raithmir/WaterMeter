@@ -111,25 +111,28 @@
   .usetable th:first-child, .usetable td:first-child { text-align: left; }
   label.button { display: inline-block; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
     border-radius: 8px; padding: 9px 14px; cursor: pointer; }
+  /* ?view: the residents' view, the published survey only */
+  body.public .own { display: none !important; }
+  body:not(.public) .pub { display: none !important; }
 </style>
 </head>
 <body>
 <header>
   <h1>wM-Bus survey</h1>
-  <span id="status">not connected</span>
-  <button id="connect" class="primary">Connect</button>
+  <span id="status" class="own">not connected</span>
+  <button id="connect" class="primary own">Connect</button>
 </header>
 
-<p id="unsupported" class="note warn" hidden>
+<p id="unsupported" class="note warn own" hidden>
   This browser has no Web Bluetooth. Use Chrome on Android (or Chrome/Edge on a computer).
 </p>
 
-<div class="views" role="group" aria-label="View">
+<div class="views own" role="group" aria-label="View">
   <button data-view="device" aria-pressed="true">Device</button>
   <button data-view="plain" aria-pressed="false">Plain</button>
 </div>
 
-<section id="plainview" hidden>
+<section id="plainview" class="own" hidden>
   <div class="screen"><canvas id="big" width="128" height="64"></canvas></div>
   <div class="controls">
     <div class="pad">
@@ -146,7 +149,7 @@
   </div>
 </section>
 
-<section id="deviceview">
+<section id="deviceview" class="own">
 <div class="device" id="device">
   <img src="wio.webp" alt="Wio Tracker" width="1080" height="1424">
   <canvas id="oled" width="128" height="64"></canvas>
@@ -158,8 +161,8 @@
 </section>
 
 <div class="tabs" role="tablist">
-  <button role="tab" aria-selected="true" data-tab="logtab">Log</button>
-  <button role="tab" aria-selected="false" data-tab="filestab">Files</button>
+  <button role="tab" aria-selected="true" data-tab="logtab" class="own">Log</button>
+  <button role="tab" aria-selected="false" data-tab="filestab" class="own">Files</button>
   <button role="tab" aria-selected="false" data-tab="maptab">Map</button>
   <button role="tab" aria-selected="false" data-tab="usetab">Usage</button>
 </div>
@@ -181,13 +184,20 @@
     <div class="file"><button data-dl="h">history.csv</button><span>one row per meter per walk</span><button class="del" data-del="h" aria-label="Delete history.csv">Delete</button></div>
     <div class="file"><button data-dl="r">raw.csv</button><span>telegrams that weren't decoded</span><button class="del" data-del="r" aria-label="Delete raw.csv">Delete</button></div>
     <div class="file"><button data-dl="t">track.csv</button><span>where you walked, a point every 5 m</span><button class="del" data-del="t" aria-label="Delete track.csv">Delete</button></div>
+    <div class="file"><button id="publish">Publish</button><span>survey and history for residents, without house numbers
+      (<a href="?view" id="viewlink" target="_blank">residents' view</a>, <a href="#" id="publishsetup">set up</a>)</span></div>
   </div>
   <p class="note" id="dlstatus"></p>
   <p class="note">The tracker keeps listening while a file downloads. Delete removes the file from the tracker
     for good (download it first if you want to keep it); the survey and labels stay.</p>
 </section>
 <section id="maptab" class="tab" hidden>
-  <div class="row">
+  <form class="cmd pub" id="find">
+    <input id="findq" autocomplete="off" autocapitalize="characters" spellcheck="false"
+      placeholder="number on your meter, e.g. H25XA036488" aria-label="Number on your meter">
+    <button>Find</button>
+  </form>
+  <div class="row own">
     <button id="maptracker">From tracker</button>
     <label class="button">Open files<input type="file" id="mapfile" accept=".csv,text/csv" multiple hidden></label>
     <span class="views" role="group" aria-label="Track" style="margin:0 0 0 auto">
@@ -201,6 +211,7 @@
   </div>
   <div id="map"></div>
   <div class="legend" id="legend"></div>
+  <p class="note pub" id="pubnote"></p>
   <p class="note" id="mapstatus">Each meter at its estimated position; the circle is its spread (how far apart
     the receptions it's worked out from were); the blue lines are where you walked (the last walk, or all of them). Tap a meter for details,
     or a legend entry to hide or show those meters.
@@ -208,7 +219,7 @@
 </section>
 
 <section id="usetab" class="tab" hidden>
-  <div class="row">
+  <div class="row own">
     <button id="usetracker">From tracker</button>
     <label class="button">Open history.csv<input type="file" id="usefile" accept=".csv,text/csv" hidden></label>
   </div>
@@ -229,6 +240,13 @@ const NUS_RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';  // phone -> tracker
 const NUS_TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';  // tracker -> phone
 
 const $ = (s) => document.querySelector(s);
+// Where the Publish button sends the survey and the residents' view (?view) reads it: the Apps Script
+// web app of publish/Code.gs. ?view=<web app URL> reads another one (handy before this is set).
+const PUBLISHED_URL = '';
+const WEB_APP = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+const params = new URLSearchParams(location.search);
+const PUBLIC = params.has('view');
+const viewUrl = () => (WEB_APP.test(params.get('view')) ? params.get('view') : PUBLISHED_URL);
 let device = null, keysChr = null, rxChr = null;
 
 // ---- screen: 8 pages x 128 columns, one byte = 8 pixels down (lowest bit on top) ----
@@ -336,11 +354,12 @@ function finishDownload() {
 }
 
 function setFileButtons(on) {
-  document.querySelectorAll('[data-dl], [data-del], #maptracker, #usetracker').forEach((b) => (b.disabled = !on || !device));
+  document.querySelectorAll('[data-dl], [data-del], #maptracker, #usetracker, #publish').forEach((b) => (b.disabled = !on || !device));
 }
 
 // ---- map: survey.csv rows at their estimated positions (Leaflet, loaded when first needed) ----
 let map = null, mapLayer = null, dots = null;
+const meterAt = new Map();  // ID or serial (upper case) -> {ll, html}, for Find
 let leaflet = null;  // the loading promise, so two callers don't add it twice
 function loadLeaflet() {
   if (!leaflet) leaflet = addLeaflet().catch((e) => { leaflet = null; throw e; });
@@ -377,8 +396,9 @@ const esc = (v) => String(v).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 // Marker colours: by status, or by litres per day since the last walk. "No reading" = heard but
 // not decoded (e.g. a Sensus meter without its key), the same colour in both.
 const NO_READING = ['#a371f7', 'no reading'];
-const STATUS = [['#f85149', 'leaking now'], ['#d29922', 'other alarm'], NO_READING, ['#3fb950', 'labelled'],
-  ['#8b949e', 'unlabelled']];
+// The published survey has no labels, so there it's just "no alarm".
+const STATUS = [['#f85149', 'leaking now'], ['#d29922', 'other alarm'], NO_READING,
+  ...(PUBLIC ? [['#3fb950', 'no alarm']] : [['#3fb950', 'labelled'], ['#8b949e', 'unlabelled']])];
 const USE_MAX = [200, 500, 1000, Infinity];  // l/day, upper bound of each USE entry
 const USE = [['#3fb950', 'under 200 l/day'], ['#d29922', '200–500'], ['#f0883e', '500–1000'], ['#f85149', 'over 1000'],
   NO_READING, ['#8b949e', 'not known yet']];
@@ -393,7 +413,7 @@ function markerKind(r) {
     return !r.litres ? 4 : isNaN(lpd) ? 5 : USE_MAX.findIndex((m) => lpd < m);
   }
   const alarms = alarmsOf(r);
-  return /LEAK/.test(alarms) ? 0 : alarms ? 1 : !r.litres ? 2 : r.label ? 3 : 4;
+  return /LEAK/.test(alarms) ? 0 : alarms ? 1 : !r.litres ? 2 : r.label || PUBLIC ? 3 : 4;
 }
 const legendItems = () => (colourBy === 'use' ? USE : STATUS);
 function drawLegend() {
@@ -471,6 +491,7 @@ async function showMap(text, refit = true) {
   const status = $('#mapstatus');
   if (!(await ensureMap())) return;
   mapLayer.clearLayers();
+  meterAt.clear();
   const rows = parseCsv(text).filter((r) => r.lat && r.lon);
   const pts = [];
   let nHidden = 0;
@@ -487,7 +508,8 @@ async function showMap(text, refit = true) {
     const use = r.used_litres ? `<br>used ${esc(r.used_litres)} l in ${esc(r.used_days)} days ` +
       `(${esc(r.litres_per_day)} l/day)` : '';
     const m3 = r.litres ? (parseInt(r.litres, 10) / 1000).toFixed(3) + ' m³' : `${r.mfct} ${r.type}`;
-    const noReading = r.litres ? '' : '<br><i>No reading: ' + (r.mfct === 'SEN'
+    const noReading = r.litres ? '' : PUBLIC ? '<br><i>No reading: the tracker can\'t decode this meter.</i>'
+      : '<br><i>No reading: ' + (r.mfct === 'SEN'
       ? 'encrypted with its own key (set it with <code>k</code> on the tracker)'
       : 'the tracker can\'t decode this meter') + '. Its telegrams are in raw.csv.</i>';
     const html = `<b>${r.label ? 'House ' + esc(r.label) : esc(r.id)}</b>` +
@@ -496,6 +518,8 @@ async function showMap(text, refit = true) {
       `<br>best ${esc(r.best_rssi)} dBm, ${esc(r.samples)} fixes ±${Math.round(r.spread_m)} m` +
       (r.utc ? `<br>heard ${esc(r.utc.replace('T', ' ').replace('Z', ' UTC'))}` : '') +
       (r.litres ? `<br><a href="#" data-use="${esc(r.id)}">Usage chart →</a>` : '');
+    meterAt.set(r.id.toUpperCase(), { ll, html });
+    if (r.serial) meterAt.set(r.serial.toUpperCase(), { ll, html });
     L.circle(ll, { radius: Math.max(parseFloat(r.spread_m) || 0, 2), color, weight: 1, fillOpacity: 0.12,
       interactive: false })
       .addTo(mapLayer);
@@ -521,9 +545,10 @@ function showUse(text) {
   for (const r of parseCsv(text)) {
     if (!r.litres || !r.utc) continue;
     const t = Date.parse(r.utc), litres = parseInt(r.litres, 10);
-    if (!useMeters.has(r.id)) useMeters.set(r.id, { label: '', walks: [] });
+    if (!useMeters.has(r.id)) useMeters.set(r.id, { label: '', serial: '', walks: [] });
     const m = useMeters.get(r.id);
     if (r.label) m.label = r.label;
+    if (r.serial) m.serial = r.serial;
     // rows within 6 h are the same walk (alarm changes add rows): keep its last reading
     const last = m.walks[m.walks.length - 1];
     if (last && t - last.t < 6 * 3600e3) Object.assign(last, { t, litres });
@@ -531,10 +556,10 @@ function showUse(text) {
   }
   const sel = $('#usemeter'), prev = sel.value;
   const ids = [...useMeters.keys()].filter((id) => useMeters.get(id).walks.length > 1);
-  const name = (id) => (useMeters.get(id).label ? 'House ' + useMeters.get(id).label : id);
+  const name = (id) => { const m = useMeters.get(id); return m.label ? 'House ' + m.label : m.serial || id; };
   ids.sort((a, b) => name(a).localeCompare(name(b), undefined, { numeric: true }));
   sel.innerHTML = ids.map((id) => `<option value="${esc(id)}">${esc(name(id))}` +
-    (useMeters.get(id).label ? ` (${id})` : '') + '</option>').join('');
+    (name(id) !== id ? ` (${esc(id)})` : '') + '</option>').join('');
   if (ids.includes(useWanted)) sel.value = useWanted;  // asked for from the map
   else if (ids.includes(prev)) sel.value = prev;
   useWanted = null;
@@ -916,7 +941,86 @@ document.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click
   sendCmd('HCLEAR ' + b.dataset.del);
 }));
 
-if (!navigator.bluetooth) {
+// ---- publish: survey.csv and history.csv, without house labels, to the web app (publish/Code.gs) ----
+function publishSettings(ask) {
+  let url = '', key = '';
+  try { url = localStorage.getItem('publishUrl') || PUBLISHED_URL; key = localStorage.getItem('publishKey') || ''; } catch (e) {}
+  if (ask || !url || !key) {
+    url = (prompt('Web app URL (Deploy → Manage deployments in the Apps Script editor):', url) || '').trim();
+    if (!WEB_APP.test(url)) { if (url) alert('That isn\'t an Apps Script web app URL (…/macros/s/…/exec).'); return null; }
+    key = (prompt('Publish key (KEY in the script\'s properties):', key) || '').trim();
+    if (!key) return null;
+    try { localStorage.setItem('publishUrl', url); localStorage.setItem('publishKey', key); } catch (e) {}
+  }
+  return { url, key };
+}
+// The label column dropped before anything leaves the phone.
+function withoutLabels(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l && !l.startsWith('#')).map((l) => l.split(','));
+  const i = lines.length ? lines[0].indexOf('label') : -1;
+  return lines.map((r) => (i < 0 ? r : r.filter((_, j) => j !== i)).join(',')).join('\n') + '\n';
+}
+async function sendPublish(to, survey, history) {
+  const st = $('#dlstatus');
+  st.textContent = 'publishing…';
+  try {
+    // a plain-text body keeps it a "simple" request (Apps Script can't answer a CORS preflight)
+    const res = await fetch(to.url, { method: 'POST', body: JSON.stringify({ key: to.key, survey, history }) });
+    const r = await res.json();
+    if (r.error === 'wrong key') try { localStorage.removeItem('publishKey'); } catch (e) {}
+    st.textContent = r.ok ? `Published ${r.meters} meters, ${r.historyAdded} new history rows.`
+      : `Not published: ${r.error}.`;
+  } catch (e) {
+    st.textContent = `Not published: ${e.message}.`;
+  }
+}
+$('#publish').addEventListener('click', () => {
+  const to = publishSettings(false);
+  if (!to) return;
+  loadInto('d', { status: '#dlstatus', show: (survey) =>
+    loadInto('h', { status: '#dlstatus', show: (history) =>
+      sendPublish(to, withoutLabels(survey), withoutLabels(history)) }, 'the history') }, 'the survey');
+});
+$('#publishsetup').addEventListener('click', (e) => { e.preventDefault(); publishSettings(true); });
+// The residents' view of whichever web app this phone publishes to.
+$('#viewlink').addEventListener('click', () => {
+  let url = '';
+  try { url = localStorage.getItem('publishUrl') || ''; } catch (e) {}
+  $('#viewlink').href = '?view' + (url && url !== PUBLISHED_URL ? '=' + encodeURIComponent(url) : '');
+});
+
+// ---- residents' view (?view): the published survey on the map, and its usage charts ----
+async function startPublic() {
+  document.body.classList.add('public');
+  document.title = $('h1').textContent = 'Water meter survey';
+  $('[data-tab=maptab]').click();
+  $('#mapstatus').textContent = $('#usestatus').textContent = 'Loading the survey…';
+  const url = viewUrl();
+  if (!url) { $('#mapstatus').textContent = 'The survey hasn\'t been published yet.'; return; }
+  try {
+    const d = await (await fetch(url)).json();
+    if (!d.survey) throw new Error('nothing published yet');
+    $('#pubnote').textContent = 'Every water meter heard on the survey walks, at its estimated position ' +
+      '(the circle shows how far off that may be). Tap one for its reading, alarms and use, or type the number ' +
+      'printed on your meter above.' + (d.updated ? ` Updated ${d.updated.slice(0, 10)}.` : '');
+    await showMap(d.survey);
+    if (d.history) showUse(d.history);
+  } catch (e) {
+    $('#mapstatus').textContent = `Couldn't load the survey: ${e.message}.`;
+  }
+}
+$('#find').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = $('#findq').value.replace(/\s/g, '').toUpperCase().replace(/^0X/, '');
+  const m = meterAt.get(q);
+  if (!q || !map) return;
+  if (!m) { $('#mapstatus').textContent = `No meter ${q} in the survey yet.`; return; }
+  map.setView(m.ll, 19);
+  map.openPopup(m.html, m.ll, { offset: [0, -4] });
+});
+
+if (PUBLIC) startPublic();
+else if (!navigator.bluetooth) {
   $('#unsupported').hidden = false;
   $('#connect').disabled = true;
 }
