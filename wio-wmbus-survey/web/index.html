@@ -124,8 +124,14 @@
   #pubwrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
   .mapbox { position: relative; min-height: 0; }
   body.public #map { height: 100%; margin: 0; border-radius: 0; }
-  body.public #legend { position: absolute; left: 10px; bottom: 10px; z-index: 500; margin: 0; padding: 4px 10px;
-    background: rgba(13, 17, 23, .88); border: 1px solid var(--line); border-radius: 8px; }
+  .mapkey { position: absolute; left: 10px; bottom: 10px; z-index: 500; display: flex; flex-wrap: wrap; align-items: center;
+    gap: 4px 12px; max-width: calc(100% - 20px); padding: 6px 10px; background: rgba(13, 17, 23, .88);
+    border: 1px solid var(--line); border-radius: 8px; }
+  .mapkey .legend { margin: 0; }
+  .dotlabel { font: 600 12px system-ui, sans-serif; color: #fff; white-space: nowrap; pointer-events: none;
+    text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; }
+  .leaflet-bar.locate { display: block; width: 34px; height: 34px; line-height: 32px; text-align: center; font-size: 20px;
+    background: #fff; color: #333; text-decoration: none; border: 2px solid rgba(0, 0, 0, .2); background-clip: padding-box; }
   #pubside { overflow: auto; padding: 16px 18px; background: var(--panel); border-left: 1px solid var(--line); }
   #pubside h2 { font-size: 16px; margin: 0 0 8px; }
   #pubside h3 { font-size: 14px; margin: 18px 0 4px; color: var(--muted); font-weight: 600; }
@@ -137,7 +143,20 @@
   .leaks button { padding: 5px 10px; font-size: 13px; border-color: var(--danger); }
   #pubmeter { font-size: 14px; line-height: 1.5; }
   #pubmeter b:first-child { font-size: 18px; }
-  #back { padding: 5px 10px; font-size: 13px; margin-bottom: 12px; }
+  .detailbar { display: flex; gap: 8px; margin-bottom: 12px; }
+  .detailbar button { padding: 5px 10px; font-size: 13px; }
+  .stale { color: #d29922; }
+  .callout { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--danger); border-radius: 8px;
+    background: rgba(248, 81, 73, .08); font-size: 13px; line-height: 1.5; }
+  .callout.past { border-color: var(--line); background: var(--bg); }
+  .callout p { margin: 6px 0 0; }
+  .cmp { display: grid; grid-template-columns: auto 1fr auto; gap: 5px 10px; align-items: center; font-size: 13px; }
+  .cmp i { display: block; height: 10px; border-radius: 3px; background: #484f58; }
+  .cmp .me { font-weight: 600; }
+  .cmp .me i { background: var(--accent); }
+  .cmp span:last-child, .cmp .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .gw { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .gw a, #pubside a { color: var(--accent); }
   @media (max-width: 760px) {
     body.public { display: block; height: auto; }
     body.public #find { flex-basis: 100%; }
@@ -159,19 +178,26 @@
   <aside id="pubside">
     <div id="overview">
       <h2>Water meters on the survey walks</h2>
-      <p class="note">Each dot is a water meter heard on the walks, at its estimated position; the circle shows
-        how far off that may be. Click one for its reading, alarms and water use, or type the number printed on
-        your meter in the box at the top.</p>
+      <p class="note">Each dot is a water meter heard on the walks, at its estimated position; zoom in to see the
+        end of each meter's number. Click one for its reading, alarms and water use (its circle shows how far off
+        the position may be), or type the number printed on your meter in the box at the top. ◎ shows where you
+        are, and the layers button top right switches to aerial photos.</p>
       <div class="stats" id="stats"></div>
       <div id="leakbox" hidden><h3>Leaking now</h3><div class="leaks" id="leaks"></div></div>
       <p class="note" id="pubstatus"></p>
+      <p class="note" id="typical"></p>
     </div>
     <div id="detail" hidden>
-      <button id="back">← All meters</button>
+      <div class="detailbar"><button id="back">← All meters</button><button id="copylink">Copy link to this meter</button></div>
       <div id="pubmeter"></div>
+      <div id="leakhelp" class="callout" hidden></div>
       <h3>Water use between walks</h3>
       <div id="pubuse"></div>
+      <div id="compare"></div>
     </div>
+    <p class="note gw">Want a reading every few minutes, and a leak alert at home in Home Assistant? A small radio
+      board by a window can read your own meter: <a href="https://github.com/Raithmir/WaterMeter#readme" target="_blank"
+      rel="noopener">how to build a gateway</a>.</p>
   </aside>
 </main>
 
@@ -409,8 +435,39 @@ function setFileButtons(on) {
 }
 
 // ---- map: survey.csv rows at their estimated positions (Leaflet, loaded when first needed) ----
-let map = null, mapLayer = null, dots = null, selLayer = null;
-const meterAt = new Map();  // ID or serial (upper case) -> {ll, html}, for Find
+let map = null, mapLayer = null, dots = null, selLayer = null, labelLayer = null, locLayer = null;
+const LABEL_ZOOM = 18;  // residents' view: dots labelled with the end of their number from here in
+function showLabels() {
+  if (map.getZoom() >= LABEL_ZOOM) labelLayer.addTo(map);
+  else labelLayer.remove();
+}
+// Residents' view: a button that shows where you are (on a phone, standing by your meter).
+function addLocate() {
+  const Locate = L.Control.extend({
+    onAdd() {
+      const b = L.DomUtil.create('a', 'leaflet-bar locate');
+      b.href = '#';
+      b.title = b.ariaLabel = 'Show where I am';
+      b.textContent = '◎';
+      L.DomEvent.on(b, 'click', (e) => {
+        L.DomEvent.stop(e);
+        map.locate({ setView: true, maxZoom: 19, enableHighAccuracy: true });
+      });
+      return b;
+    },
+  });
+  new Locate({ position: 'topleft' }).addTo(map);
+  locLayer = L.layerGroup().addTo(map);
+  map.on('locationfound', (e) => {
+    locLayer.clearLayers();
+    L.circle(e.latlng, { radius: e.accuracy, color: '#58a6ff', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(locLayer);
+    L.circleMarker(e.latlng, { radius: 7, color: '#fff', weight: 2, fillColor: '#1f6feb', fillOpacity: 1, interactive: false })
+      .addTo(locLayer);
+  });
+  map.on('locationerror', (e) => alert(`Couldn't find where you are: ${e.message}`));
+}
+const meterAt = new Map();  // ID or serial (upper case) -> {ll, html, id, r}, for Find
+let latestHeard = 0;  // ms: the newest time any meter was heard, i.e. the last walk
 let leaflet = null;  // the loading promise, so two callers don't add it twice
 function loadLeaflet() {
   if (!leaflet) leaflet = addLeaflet().catch((e) => { leaflet = null; throw e; });
@@ -482,9 +539,14 @@ async function ensureMap() {
   }
   if (!map) {
     map = L.map('map', { maxZoom: 22 });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 22, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors',  // past 19: tiles scaled up
+    // past maxNativeZoom the tiles are scaled up
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 22, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
+    const aerial = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 22, maxNativeZoom: 19, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics',
+    });
+    L.control.layers({ Map: street, Aerial: aerial }, null, { position: 'topright' }).addTo(map);
     // Meter dots in their own pane above the spread circles and track, drawn on a canvas that
     // takes taps up to 10 px outside a dot (an easier target on a phone).
     map.createPane('dots').style.zIndex = 450;
@@ -492,6 +554,9 @@ async function ensureMap() {
     trackLayer = L.layerGroup().addTo(map);  // under the meters
     mapLayer = L.layerGroup().addTo(map);
     selLayer = L.layerGroup().addTo(map);
+    labelLayer = L.layerGroup();  // shown from LABEL_ZOOM in
+    map.on('zoomend', showLabels);
+    if (PUBLIC) addLocate();
   }
   return true;
 }
@@ -544,8 +609,10 @@ async function showMap(text, refit = true) {
   const status = $('#mapstatus');
   if (!(await ensureMap())) return;
   mapLayer.clearLayers();
+  labelLayer.clearLayers();
   meterAt.clear();
   const rows = parseCsv(text).filter((r) => r.lat && r.lon);
+  latestHeard = Math.max(0, ...parseCsv(text).map((r) => Date.parse(r.utc) || 0));
   const pts = [];
   let nHidden = 0;
   for (const r of rows) {
@@ -573,13 +640,17 @@ async function showMap(text, refit = true) {
       (PUBLIC ? '' : `<br>best ${esc(r.best_rssi)} dBm, ${esc(r.samples)} fixes ±${Math.round(r.spread_m)} m`) +
       (r.utc ? `<br>heard ${esc(r.utc.replace('T', ' ').replace('Z', ' UTC'))}` : '') +
       (r.litres && !PUBLIC ? `<br><a href="#" data-use="${esc(r.id)}">Usage chart →</a>` : '');
-    const m = { ll, html: html + more, id: r.id };
+    const m = { ll, html: PUBLIC ? meterDetail(r) : html + more, id: r.id, r };
     meterAt.set(r.id.toUpperCase(), m);
     if (r.serial) meterAt.set(r.serial.toUpperCase(), m);
-    L.circle(ll, { radius: Math.max(parseFloat(r.spread_m) || 0, 2), color, weight: 1, fillOpacity: 0.12,
+    // the residents' view shows the spread only for the selected meter (on a street they overlap)
+    if (!PUBLIC) L.circle(ll, { radius: Math.max(parseFloat(r.spread_m) || 0, 2), color, weight: 1, fillOpacity: 0.12,
       interactive: false })
       .addTo(mapLayer);
-    L.circleMarker(ll, { radius: 6, color: '#0d1117', weight: 1, fillColor: color, fillOpacity: 1, renderer: dots,
+    else L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'dotlabel',
+      html: esc('…' + (r.serial || r.id).slice(-4)), iconSize: null, iconAnchor: [-10, 8] }) }).addTo(labelLayer);
+    m.color = color;
+    L.circleMarker(ll, { radius: PUBLIC ? 8 : 6, color: '#0d1117', weight: 1, fillColor: color, fillOpacity: 1, renderer: dots,
       html: m.html, id: r.id })
       .on('click', openNearestDot)
       .bindTooltip(esc(r.label || (PUBLIC && r.serial) || r.id.slice(-4)), { direction: 'top', offset: [0, -6] })
@@ -587,6 +658,7 @@ async function showMap(text, refit = true) {
   }
   if (refit && pts.length) map.fitBounds(pts, { padding: [24, 24], maxZoom: 19 });
   else if (refit) map.setView([54, -2], 5);
+  showLabels();
   setTimeout(() => map.invalidateSize(), 0);
   status.textContent = `${pts.length} meters with a position` +
     (rows.length < parseCsv(text).length ? ` (${parseCsv(text).length - rows.length} without one yet)` : '') +
@@ -1052,7 +1124,10 @@ async function startPublic() {
   document.body.classList.add('public');
   document.title = $('h1').textContent = 'Water meter survey';
   $('h1').after($('#find'));
-  $('#mapbox').append($('#map'), $('#legend'));
+  const key = document.createElement('div');
+  key.className = 'mapkey';
+  key.append($('[data-colour]').parentElement, $('#legend'));
+  $('#mapbox').append($('#map'), key);
   $('#pubuse').append($('#usesum'), $('#usechart'), $('#usetable'), $('#usestatus'));
   $('#mapstatus').hidden = true;
   const status = $('#pubstatus');
@@ -1067,10 +1142,92 @@ async function startPublic() {
     await showMap(d.survey);
     if (d.history) showUse(d.history);
     overview(parseCsv(d.survey));
+    const want = params.get('m');
+    if (want) {
+      if (meterAt.has(want.toUpperCase())) selectMeter(want, true);
+      else $('#pubstatus').textContent = `Meter ${want} isn't in the survey (any more).`;
+    }
   } catch (e) {
     status.textContent = `Couldn't load the survey: ${e.message}.`;
   }
 }
+// Typical household use, litres a day (Southern Water's and Clearscore's figures for the UK).
+const HOUSEHOLDS = [['1 person', 178], ['2 people', 274], ['4 people', 438]];
+
+// Average litres a day over all the meter's walks, or NaN before its second walk.
+function avgPerDay(id) {
+  const m = useMeters.get(id);
+  if (!m || m.walks.length < 2) return NaN;
+  let used = 0, days = 0;
+  for (let i = 1; i < m.walks.length; i++) {
+    const d = m.walks[i].litres - m.walks[i - 1].litres;
+    if (d < 0) continue;  // meter replaced
+    used += d;
+    days += (m.walks[i].t - m.walks[i - 1].t) / 864e5;
+  }
+  return days ? used / days : NaN;
+}
+function surveyMedian() {
+  const v = [...useMeters.keys()].map(avgPerDay).filter((x) => !isNaN(x)).sort((a, b) => a - b);
+  if (!v.length) return NaN;
+  return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+}
+const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+function ago(t) {
+  const d = Math.floor((Date.now() - t) / 864e5);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+}
+const ALARM_TEXT = { LEAK: 'Leaking now', 'leak(was)': 'Leaked earlier', backflow: 'Water flowed backwards',
+  blocked: 'Meter blocked', over: 'Flow above the meter\'s range', under: 'Flow below the meter\'s range',
+  submerged: 'Meter under water', tamperS: 'Tampering detected', tamperM: 'Tampering detected',
+  'tamperS(was)': 'Tampering detected earlier', 'tamperM(was)': 'Tampering detected earlier',
+  battLow: 'Meter radio battery low', error: 'Meter error', general: 'Meter alarm' };
+function meterDetail(r) {
+  const t = Date.parse(r.utc);
+  const missed = t && latestHeard - t > 12 * 3600e3;  // not on the last walk
+  const alarms = [...new Set(alarmsOf(r).split(/\s+/).filter(Boolean).map((a) => ALARM_TEXT[a] || a))];
+  return `<b>${esc(r.serial || r.id)}</b>` + (r.serial ? `<br>ID ${esc(r.id)}` : '') +
+    (r.litres ? `<br>Reading ${(parseInt(r.litres, 10) / 1000).toFixed(3)} m³`
+      : '<br><i>No reading: the tracker can\'t decode this meter.</i>') +
+    (r.used_litres ? `<br>Since the walk before: ${esc(r.litres_per_day)} l/day (${esc(r.used_litres)} l in ` +
+      `${esc(r.used_days)} days)` : '') +
+    (alarms.length ? `<br><b class="${alarms.every((a) => / earlier$/.test(a)) ? 'stale' : 'warn'}">` +
+      `${esc(alarms.join(', '))}</b>` : '') +
+    (t ? `<br>Last read ${ago(t)}, ${fmtDate(t)}` : '') +
+    (missed ? `<br><span class="stale">Not heard on the last walk (${fmtDate(latestHeard)}): this reading is older.</span>` : '');
+}
+function leakHelp(r) {
+  const a = alarmsOf(r), box = $('#leakhelp');
+  box.hidden = !/LEAK|leak\(was\)/.test(a);
+  box.classList.toggle('past', !/LEAK/.test(a));
+  box.innerHTML = /LEAK/.test(a)
+    ? '<b>What a leak alarm means</b><p>The meter has found water passing through it without stopping for a long ' +
+      'time. That usually means something is leaking: a dripping tap, a toilet that keeps running, an overflow, ' +
+      'or a pipe.</p><p><b>To check:</b> turn off every tap and anything that uses water, then look at the meter. ' +
+      'If its dial or small flow wheel still moves, water is escaping somewhere.</p><p>Inside the house, a ' +
+      'plumber can fix it. If it\'s the underground pipe between the meter and the house, ask your water ' +
+      'company: many help find and repair those.</p>'
+    : '<b>Leaked earlier</b><p>The meter found water passing without stopping some time ago, but it has stopped ' +
+      'since. If it was a dripping tap or a running toilet that\'s now fixed, there\'s nothing more to do.</p>';
+}
+function compare(id) {
+  const me = avgPerDay(id), med = surveyMedian(), box = $('#compare');
+  if (isNaN(me)) { box.innerHTML = ''; return; }
+  const items = [['This meter', me, true], ...(isNaN(med) ? [] : [['Middle of the survey', med]]),
+    ...HOUSEHOLDS.map(([t, v]) => [`Typical ${t}`, v])];
+  const max = Math.max(...items.map((x) => x[1]));
+  box.innerHTML = '<h3>Compared with</h3><div class="cmp">' + items.map(([t, v, me]) =>
+    `<span class="${me ? 'me' : ''}">${esc(t)}</span><span class="${me ? 'me' : ''}"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span>` +
+    `<span class="n${me ? ' me' : ''}">${Math.round(v)} l/day</span>`).join('') + '</div>' +
+    '<p class="note">Typical household figures are UK averages. A garden, a bath every day or someone at home all ' +
+    'day can each add a lot.</p>';
+}
+function setMeterParam(id) {
+  const p = new URLSearchParams(location.search);
+  if (id) p.set('m', id); else p.delete('m');
+  history.replaceState(null, '', '?' + p.toString().replace(/^view=(&|$)/, 'view$1'));
+}
+
 function overview(rows) {
   const leaking = rows.filter((r) => /LEAK/.test(alarmsOf(r)));
   const read = rows.filter((r) => r.litres).length;
@@ -1079,6 +1236,10 @@ function overview(rows) {
   $('#leakbox').hidden = !leaking.length;
   $('#leaks').innerHTML = leaking.map((r) => `<button data-meter="${esc(r.id)}">${esc(r.serial || r.id)}</button>`).join('');
   const unplaced = rows.length - rows.filter((r) => r.lat && r.lon).length;
+  const med = surveyMedian();
+  $('#typical').textContent = (latestHeard ? `Last walk ${fmtDate(latestHeard)}. ` : '') + (isNaN(med) ? ''
+    : `The middle meter on the survey uses about ${Math.round(med)} litres a day; a typical UK home of two uses ` +
+      `about ${HOUSEHOLDS[1][1]}.`);
   $('#pubstatus').textContent = unplaced === 1 ? '1 meter has no position yet, so isn\'t on the map.'
     : unplaced ? `${unplaced} meters have no position yet, so aren't on the map.` : '';
 }
@@ -1087,12 +1248,17 @@ function selectMeter(id, zoom) {
   const m = meterAt.get(id.toUpperCase());
   if (!m) return;
   selLayer.clearLayers();
-  L.circleMarker(m.ll, { radius: 11, color: '#e6edf3', weight: 2, fill: false, interactive: false }).addTo(selLayer);
+  L.circle(m.ll, { radius: Math.max(parseFloat(m.r.spread_m) || 0, 2), color: m.color || '#e6edf3', weight: 1,
+    fillOpacity: 0.12, interactive: false }).addTo(selLayer);
+  L.circleMarker(m.ll, { radius: 13, color: '#e6edf3', weight: 2, fill: false, interactive: false }).addTo(selLayer);
   if (zoom) map.setView(m.ll, 19);
   if (narrow()) map.openPopup(m.html, m.ll, { offset: [0, -4] });  // the panel is below the map there
   $('#overview').hidden = true;
   $('#detail').hidden = false;
   $('#pubmeter').innerHTML = m.html;
+  leakHelp(m.r);
+  compare(m.id);
+  setMeterParam(m.r.serial || m.id);
   const u = useMeters.get(m.id);
   if (u && u.walks.length > 1) {
     $('#usemeter').value = m.id;
@@ -1109,6 +1275,17 @@ $('#back').addEventListener('click', () => {
   map.closePopup();
   $('#detail').hidden = true;
   $('#overview').hidden = false;
+  setMeterParam(null);
+});
+$('#copylink').addEventListener('click', async () => {
+  const b = $('#copylink');
+  try {
+    await navigator.clipboard.writeText(location.href);
+    b.textContent = 'Link copied';
+  } catch (e) {
+    prompt('Copy this link:', location.href);
+  }
+  setTimeout(() => (b.textContent = 'Copy link to this meter'), 2000);
 });
 $('#leaks').addEventListener('click', (e) => {
   const b = e.target.closest('[data-meter]');
