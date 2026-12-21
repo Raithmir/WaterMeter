@@ -6,6 +6,9 @@
 //
 // survey: replaced on each publish. history: rows merged in (by utc + id), so deleting
 // history.csv on the tracker doesn't remove what was already published.
+//
+// Opting out: put a meter's ID or printed number in column A of a tab named "hidden" (one per
+// row). doGet leaves those meters out; nothing needs re-publishing.
 
 function doPost(e) {
   const props = PropertiesService.getScriptProperties();
@@ -36,9 +39,11 @@ function doPost(e) {
 
 function doGet() {
   const ss = SpreadsheetApp.getActive();
+  const hidden = new Set(read(sheet(ss, 'hidden')).map((r) => String(r[0]).trim().toUpperCase().replace(/^0X/, ''))
+    .filter(Boolean));
   return json({
-    survey: csv(sheet(ss, 'survey')),
-    history: csv(sheet(ss, 'history')),
+    survey: csv(sheet(ss, 'survey'), hidden),
+    history: csv(sheet(ss, 'history'), hidden),
     updated: PropertiesService.getScriptProperties().getProperty('UPDATED') || '',
   });
 }
@@ -74,8 +79,14 @@ function read(sh) {
   return sh.getLastRow() ? sh.getDataRange().getDisplayValues() : [];
 }
 
-function csv(sh) {
-  return read(sh).map((r) => r.join(',')).join('\n');
+// The sheet as CSV, without the rows whose id or serial is in `hidden`.
+function csv(sh, hidden) {
+  const data = read(sh);
+  if (!data.length) return '';
+  const ii = data[0].indexOf('id'), is = data[0].indexOf('serial');
+  const shown = (r) => !hidden || !(hidden.has(String(r[ii]).toUpperCase()) ||
+    (is >= 0 && r[is] && hidden.has(String(r[is]).toUpperCase())));
+  return [data[0]].concat(data.slice(1).filter(shown)).map((r) => r.join(',')).join('\n');
 }
 
 // Adds the rows not already there (same utc and id), mapped onto the sheet's columns by name.
