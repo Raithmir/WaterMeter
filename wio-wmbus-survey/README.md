@@ -68,9 +68,9 @@ One-time setup, in your Google account:
 2. Project Settings (gear) → Script Properties → add `KEY`, with a long random value: the publish password.
 3. Deploy → New deployment → type Web app, Execute as **Me**, Who has access **Anyone** → Deploy, and allow access. Copy the web app URL (`https://script.google.com/macros/s/…/exec`).
 4. On the phone page, press Publish (or "set up" beside it) and enter the URL and key; the phone remembers them.
-5. Put the URL in `PUBLISHED_URL` near the top of `web/index.html`, so plain `?view` finds it (done for this project's sheet). Until then, "residents' view" beside Publish opens `?view=<URL>`.
+5. Put the URL in `PUBLISHED_URL` near the top of `web/index.html`, so plain `?view` finds it (done for this project's sheet), and where the map opens in `START` in the same file. Until then, "residents' view" beside Publish opens `?view=<URL>`.
 
-The sheet holds what was published (tabs `survey` and `history`); edit or clear rows there to take something down. To leave a resident's meter out for good, put its ID or printed number in column A of the `hidden` tab, one per row: the residents' view stops showing it at once, and later publishes don't bring it back. After changing `Code.gs`, Deploy → Manage deployments → edit (pencil) → Version: New version → Deploy, which keeps the URL.
+The sheet holds what was published (tabs `survey` and `history`); edit or clear rows there to take something down. To leave a resident's meter out for good, put its ID or printed number in column A of the `hidden` tab, one per row: the residents' view stops showing it at once, and later publishes don't bring it back. The script caches its answer for up to an hour; publishing or editing a cell refreshes it at once, but deleting whole rows can take that hour to show. After changing `Code.gs`, Deploy → Manage deployments → edit (pencil) → Version: New version → Deploy, which keeps the URL.
 
 ## List view
 Top line: `41/48 S9 3.92V` = meters heard since power-on / meters in the table (with Show set to not heard: `7 left`; unlabelled: `5 unlab`), GPS satellites used in the fix (`S-` = GPS switched off), battery (`LOW` below 3.5 V), `BT` while a phone is connected.

@@ -9,6 +9,11 @@
 //
 // Opting out: put a meter's ID or printed number in column A of a tab named "hidden" (one per
 // row). doGet leaves those meters out; nothing needs re-publishing.
+//
+// doGet's answer is cached, as reading the sheet is slow. Publishing or editing a cell by hand
+// makes it start afresh; deleting whole rows or tabs may not, and then shows within CACHE_S.
+
+const CACHE_S = 3600;
 
 function doPost(e) {
   const props = PropertiesService.getScriptProperties();
@@ -29,6 +34,7 @@ function doPost(e) {
     const ss = SpreadsheetApp.getActive();
     put(sheet(ss, 'survey'), survey);
     const added = body.history ? merge(sheet(ss, 'history'), rows(body.history)) : 0;
+    SpreadsheetApp.flush();  // in the sheet before the new UPDATED makes doGet read it again
     const updated = new Date().toISOString();
     props.setProperty('UPDATED', updated);
     return json({ ok: true, meters: survey.length - 1, historyAdded: added, updated });
@@ -37,15 +43,40 @@ function doPost(e) {
   }
 }
 
+// Runs by itself when a cell is edited by hand (not when doPost writes).
+function onEdit() {
+  PropertiesService.getScriptProperties().setProperty('EDITED', new Date().toISOString());
+}
+
 function doGet() {
+  const props = PropertiesService.getScriptProperties().getProperties();
+  // The key changes with every publish and edit, so an answer read before one is never served after it.
+  const cache = CacheService.getScriptCache();
+  const key = 'survey ' + (props.UPDATED || '') + ' ' + (props.EDITED || '');
+  const cached = cache.get(key);
+  if (cached) {
+    const zip = Utilities.newBlob(Utilities.base64Decode(cached), 'application/x-gzip');
+    return text(Utilities.ungzip(zip).getDataAsString());
+  }
+  const answer = JSON.stringify(published(props.UPDATED || ''));
+  try {
+    // zipped, as a cache entry holds at most 100 KB
+    cache.put(key, Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(answer)).getBytes()), CACHE_S);
+  } catch (err) {
+    console.warn('not cached: ' + err);  // too big: still served, only slower
+  }
+  return text(answer);
+}
+
+function published(updated) {
   const ss = SpreadsheetApp.getActive();
   const hidden = new Set(read(sheet(ss, 'hidden')).map((r) => String(r[0]).trim().toUpperCase().replace(/^0X/, ''))
     .filter(Boolean));
-  return json({
+  return {
     survey: csv(sheet(ss, 'survey'), hidden),
     history: csv(sheet(ss, 'history'), hidden),
-    updated: PropertiesService.getScriptProperties().getProperty('UPDATED') || '',
-  });
+    updated,
+  };
 }
 
 // CSV text -> rows of strings, without any label column. No field holds a comma or a quote
@@ -119,5 +150,9 @@ function merge(sh, incoming) {
 }
 
 function json(o) {
-  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  return text(JSON.stringify(o));
+}
+
+function text(s) {
+  return ContentService.createTextOutput(s).setMimeType(ContentService.MimeType.JSON);
 }
