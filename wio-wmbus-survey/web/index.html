@@ -128,6 +128,9 @@
     gap: 4px 12px; max-width: calc(100% - 20px); padding: 6px 10px; background: rgba(13, 17, 23, .88);
     border: 1px solid var(--line); border-radius: 8px; }
   .mapkey .legend { margin: 0; }
+  #maploading { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 500; padding: 6px 14px;
+    background: rgba(13, 17, 23, .88); border: 1px solid var(--line); border-radius: 8px; font-size: 14px;
+    pointer-events: none; }
   .dotlabel { font: 600 12px system-ui, sans-serif; color: #fff; white-space: nowrap; pointer-events: none;
     text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; }
   .leaflet-bar.locate { display: block; width: 34px; height: 34px; line-height: 32px; text-align: center; font-size: 20px;
@@ -174,7 +177,7 @@
   <span id="updated" class="pub"></span>
 </header>
 <main id="pubwrap" class="pub">
-  <div class="mapbox" id="mapbox"></div>
+  <div class="mapbox" id="mapbox"><div id="maploading" role="status" hidden></div></div>
   <aside id="pubside">
     <div id="overview">
       <h2>Water meters on the survey walks</h2>
@@ -1185,6 +1188,20 @@ $('#viewlink').addEventListener('click', () => {
 });
 
 // ---- residents' view (?view): the published survey on the map, and its usage charts ----
+let pubLoading = false, findWanted = null;  // a number typed in Find before the meters are here
+// The map alone, while the meters load (the web app takes a few seconds): where they were on the
+// last visit, or the whole country. Returns whether the map has been moved since, to leave it there.
+async function firstMap(url) {
+  if (!(await ensureMap())) return () => false;
+  let moved = false;
+  try {
+    map.fitBounds(JSON.parse(localStorage.getItem('bounds ' + url)), { padding: [24, 24], maxZoom: 19, animate: false });
+  } catch (e) {
+    map.setView([54, -2], 5);
+  }
+  map.on('dragstart zoomstart', () => (moved = true));
+  return () => moved;
+}
 async function startPublic() {
   document.body.classList.add('public');
   document.title = $('h1').textContent = 'Water meter survey';
@@ -1199,21 +1216,37 @@ async function startPublic() {
   status.textContent = 'Loading the survey…';
   const url = viewUrl();
   if (!url) { status.textContent = 'The survey hasn\'t been published yet.'; return; }
+  const loading = $('#maploading');
+  loading.textContent = 'Loading the meters…';
+  loading.hidden = false;
+  pubLoading = true;
   try {
-    const d = await (await fetch(url)).json();
+    const [d, moved] = await Promise.all([fetch(url).then((res) => res.json()), firstMap(url)]);
     if (!d.survey) throw new Error('nothing published yet');
     if (d.updated) $('#updated').textContent = 'Updated ' + new Date(d.updated).toLocaleDateString(undefined,
       { day: 'numeric', month: 'short', year: 'numeric' });
-    await showMap(d.survey);
+    await showMap(d.survey, !moved());
+    const at = [...meterAt.values()].map((m) => m.ll);
+    if (at.length) {
+      const b = L.latLngBounds(at);
+      try {
+        localStorage.setItem('bounds ' + url, JSON.stringify([[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]]));
+      } catch (e) {}
+    }
     if (d.history) showUse(d.history);
     overview(parseCsv(d.survey));
+    pubLoading = false;
+    loading.hidden = true;
     const want = params.get('m');
-    if (want) {
+    if (findWanted) findMeter(findWanted);
+    else if (want) {
       if (meterAt.has(want.toUpperCase())) selectMeter(want, true);
       else $('#pubstatus').textContent = `Meter ${want} isn't in the survey (any more).`;
     }
   } catch (e) {
-    status.textContent = `Couldn't load the survey: ${e.message}.`;
+    pubLoading = false;
+    loading.hidden = false;
+    loading.textContent = status.textContent = `Couldn't load the survey: ${e.message}.`;
   }
 }
 // Typical household use, litres a day: the guide figures on the local water bill (142 per person).
@@ -1371,7 +1404,15 @@ $('#leaks').addEventListener('click', (e) => {
 $('#find').addEventListener('submit', (e) => {
   e.preventDefault();
   const q = $('#findq').value.replace(/\s/g, '').toUpperCase().replace(/^0X/, '');
-  if (!q || !map) return;
+  if (!q) return;
+  if (pubLoading) {
+    findWanted = q;
+    $('#maploading').textContent = `Loading the meters, then finding ${q}…`;
+    return;
+  }
+  if (map) findMeter(q);
+});
+function findMeter(q) {
   if (!meterAt.has(q)) {
     $('#detail').hidden = true;
     $('#overview').hidden = false;
@@ -1379,7 +1420,7 @@ $('#find').addEventListener('submit', (e) => {
     return;
   }
   selectMeter(q, true);
-});
+}
 
 if (PUBLIC) startPublic();
 else if (!navigator.bluetooth) {
