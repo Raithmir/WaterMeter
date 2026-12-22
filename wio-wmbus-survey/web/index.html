@@ -1189,16 +1189,14 @@ $('#viewlink').addEventListener('click', () => {
 
 // ---- residents' view (?view): the published survey on the map, and its usage charts ----
 let pubLoading = false, findWanted = null;  // a number typed in Find before the meters are here
-// The map alone, while the meters load (the web app takes a few seconds): where they were on the
-// last visit, or the whole country. Returns whether the map has been moved since, to leave it there.
-async function firstMap(url) {
+// Where the residents' map opens, before the meters are here: the surveyed estate, zoomed out a little.
+const START = { at: [53.773, -1.456], zoom: 14 };
+// The map alone, while the meters load (the web app takes a few seconds). Returns whether it has
+// been moved since, to leave it there.
+async function firstMap() {
   if (!(await ensureMap())) return () => false;
   let moved = false;
-  try {
-    map.fitBounds(JSON.parse(localStorage.getItem('bounds ' + url)), { padding: [24, 24], maxZoom: 19, animate: false });
-  } catch (e) {
-    map.setView([54, -2], 5);
-  }
+  map.setView(START.at, START.zoom);
   map.on('dragstart zoomstart', () => (moved = true));
   return () => moved;
 }
@@ -1221,18 +1219,15 @@ async function startPublic() {
   loading.hidden = false;
   pubLoading = true;
   try {
-    const [d, moved] = await Promise.all([fetch(url).then((res) => res.json()), firstMap(url)]);
+    const [d, moved] = await Promise.all([fetch(url).then((res) => res.json()), firstMap()]);
     if (!d.survey) throw new Error('nothing published yet');
     if (d.updated) $('#updated').textContent = 'Updated ' + new Date(d.updated).toLocaleDateString(undefined,
       { day: 'numeric', month: 'short', year: 'numeric' });
-    await showMap(d.survey, !moved());
-    const at = [...meterAt.values()].map((m) => m.ll);
-    if (at.length) {
-      const b = L.latLngBounds(at);
-      try {
-        localStorage.setItem('bounds ' + url, JSON.stringify([[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]]));
-      } catch (e) {}
-    }
+    // zoom to the meters, unless going straight to one (the map ignores a move during a zoom)
+    const goTo = (findWanted || params.get('m') || '').toUpperCase();
+    const known = goTo && parseCsv(d.survey).some((r) => r.lat && r.lon &&
+      [r.id, r.serial].some((v) => v && v.toUpperCase() === goTo));
+    await showMap(d.survey, !moved() && !known);
     if (d.history) showUse(d.history);
     overview(parseCsv(d.survey));
     pubLoading = false;
