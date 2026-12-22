@@ -153,6 +153,7 @@ The same commands work from the command box on the phone page.
 - `c` clear survey (labels and history kept)
 - `h` print history.csv, `r` print raw.csv, `t` print track.csv (not while a computer has the drive: open the files there)
 - `G <hex>` pass up to 100 bytes to the GPS, e.g. a CASIC command for testing; its binary replies show as `# gps <class> <id>: <payload hex>`. `G` alone answers `# G ready`, `# G fix` (has a good fix) or `# G off`
+- `bl` the last 64 Bluetooth link events and the connected phone's name, for finding out why a phone won't connect
 - `GN` echo the GPS's NMEA sentences to the console, until `GN` again
 - `HCLEAR` delete history.csv, raw.csv and track.csv; `HCLEAR h`, `HCLEAR r` or `HCLEAR t` deletes just that one (also the Delete buttons in the phone page's Files tab). Not while a computer has the drive
 - `l <id> <label>` set label, e.g. `l 1a2b3c4d 12A`; `l <id>` removes it (a stored key is kept)

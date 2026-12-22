@@ -1160,6 +1160,10 @@ ByteRing<4096> txRing;      // loop -> console notifications
 bool bleBegun = false;
 char bleName[12];
 volatile bool screenSub = false, consoleSub = false, screenResend = false;
+// Android keeps the link up for a few seconds after the page disconnects. A page connecting again
+// meanwhile gets the old link, where Chrome gets stuck subscribing: it shows as a second
+// subscription without a disconnect. Dropping the link then lets the page's next try start afresh.
+volatile bool staleLink = false;
 volatile uint32_t txDone = 0;  // notifications sent (BLE task)
 uint32_t txSent = 0;           // notifications queued (loop)
 bool bleWasLinked = false;
@@ -1305,25 +1309,121 @@ void pushConsole() {
 }
 
 // ---- callbacks (BLE task) ----
+// The last link events, for finding out why a phone won't connect ("bl" prints them).
+struct BleEv {
+  uint32_t ms;
+  uint16_t id;
+  uint8_t a, b, c;
+} bleEvs[64];
+volatile uint32_t bleEvCount = 0;
+
 void onBleEvent(ble_evt_t *e) {
-  if (e->header.evt_id == BLE_GATTS_EVT_HVN_TX_COMPLETE) txDone = txDone + e->evt.gatts_evt.params.hvn_tx_complete.count;
+  uint16_t id = e->header.evt_id;
+  if (id == BLE_GATTS_EVT_HVN_TX_COMPLETE) {
+    txDone = txDone + e->evt.gatts_evt.params.hvn_tx_complete.count;
+    return;
+  }
+  BleEv v = {millis(), id, 0, 0, 0};
+  const auto &gap = e->evt.gap_evt.params;
+  const auto &gatts = e->evt.gatts_evt.params;
+  switch (id) {
+    case BLE_GAP_EVT_CONNECTED:
+      v.a = gap.connected.peer_addr.addr_type;
+      v.b = gap.connected.peer_addr.addr[5];
+      v.c = gap.connected.peer_addr.addr[4];
+      break;
+    case BLE_GAP_EVT_DISCONNECTED: v.a = gap.disconnected.reason; break;
+    case BLE_GAP_EVT_SEC_INFO_REQUEST: {
+      BLEConnection *c = Bluefruit.Connection(e->evt.gap_evt.conn_handle);
+      v.a = c && c->bonded();  // had the keys the phone asked for
+      break;
+    }
+    case BLE_GAP_EVT_CONN_SEC_UPDATE:
+      v.a = gap.conn_sec_update.conn_sec.sec_mode.sm;
+      v.b = gap.conn_sec_update.conn_sec.sec_mode.lv;
+      break;
+    case BLE_GAP_EVT_AUTH_STATUS:
+      v.a = gap.auth_status.auth_status;
+      v.b = gap.auth_status.error_src;
+      v.c = gap.auth_status.bonded;
+      break;
+    case BLE_GAP_EVT_PHY_UPDATE:
+      v.a = gap.phy_update.status;
+      v.b = gap.phy_update.tx_phy;
+      break;
+    case BLE_GATTS_EVT_WRITE:
+      v.a = gatts.write.handle;
+      v.b = gatts.write.data[0];
+      break;
+    default: break;
+  }
+  bleEvs[bleEvCount % 64] = v;
+  bleEvCount = bleEvCount + 1;
+}
+
+const char *bleEvName(uint16_t id) {
+  switch (id) {
+    case BLE_GAP_EVT_CONNECTED: return "connected (addr type, addr)";
+    case BLE_GAP_EVT_DISCONNECTED: return "disconnected (reason)";
+    case BLE_GAP_EVT_CONN_PARAM_UPDATE: return "conn params";
+    case BLE_GAP_EVT_SEC_PARAMS_REQUEST: return "pairing asked for";
+    case BLE_GAP_EVT_SEC_INFO_REQUEST: return "encryption asked for (have keys)";
+    case BLE_GAP_EVT_PASSKEY_DISPLAY: return "passkey";
+    case BLE_GAP_EVT_AUTH_STATUS: return "pairing ended (status, source, bonded)";
+    case BLE_GAP_EVT_CONN_SEC_UPDATE: return "security (mode, level)";
+    case BLE_GAP_EVT_TIMEOUT: return "gap timeout";
+    case BLE_GAP_EVT_PHY_UPDATE_REQUEST: return "phy request";
+    case BLE_GAP_EVT_PHY_UPDATE: return "phy (status, phy)";
+    case BLE_GAP_EVT_DATA_LENGTH_UPDATE_REQUEST: return "data length request";
+    case BLE_GAP_EVT_DATA_LENGTH_UPDATE: return "data length";
+    case BLE_GATTC_EVT_EXCHANGE_MTU_RSP: return "mtu response";
+    case BLE_GATTC_EVT_TIMEOUT: return "gattc timeout";
+    case BLE_GATTS_EVT_WRITE: return "write (handle, value)";
+    case BLE_GATTS_EVT_SYS_ATTR_MISSING: return "sys attr missing";
+    case BLE_GATTS_EVT_EXCHANGE_MTU_REQUEST: return "mtu request";
+    case BLE_GATTS_EVT_TIMEOUT: return "gatts timeout";
+    case BLE_GAP_EVT_ADV_SET_TERMINATED: return "advertising period ended";
+    case BLE_GATTC_EVT_CHAR_VAL_BY_UUID_READ_RSP: return "read response";
+    default: return "?";
+  }
+}
+
+void printBleLog() {
+  uint32_t n = bleEvCount;
+  con.printf("# bluetooth events, now %lu ms\n", (unsigned long)millis());
+  con.printf("notify handles: screen %02x on %d, console %02x on %d\n", screenChr.handles().cccd_handle, screenSub,
+             consoleTx.handles().cccd_handle, consoleSub);
+  if (BLEConnection *c = Bluefruit.Connection(Bluefruit.connHandle())) {
+    char peer[33] = "";
+    c->getPeerName(peer, sizeof(peer) - 1);
+    con.printf("linked to \"%s\", encrypted %d, interval %u x 1.25 ms, mtu %u\n", peer, c->secured(),
+               c->getConnectionInterval(), c->getMtu());
+  }
+  for (uint32_t i = n > 64 ? n - 64 : 0; i < n; i++) {
+    const BleEv &v = bleEvs[i % 64];
+    con.printf("%lu %02x %s: %02x %02x %02x\n", (unsigned long)v.ms, v.id, bleEvName(v.id), v.a, v.b, v.c);
+  }
+  con.println("# end");
 }
 
 void onConnect(uint16_t conn) {
   BLEConnection *c = Bluefruit.Connection(conn);
   c->requestPHY();
   c->requestDataLengthUpdate();
-  c->requestMtuExchange(247);  // a whole screen row per notification
+  // The MTU is left to the phone, which asks for a big one itself. Chrome on Android looks up the
+  // services again after every MTU change, so a second one from here can catch it mid-setup and
+  // leave the page waiting for ever.
 }
 
 void onDisconnect(uint16_t, uint8_t) {
-  screenSub = consoleSub = false;
+  screenSub = consoleSub = staleLink = false;
   pairPending = false;
 }
 
 void onCccd(uint16_t, BLECharacteristic *chr, uint16_t v) {
   bool on = v & BLE_GATT_HVX_NOTIFICATION;
   if (chr == &screenChr) {
+    if (on && screenSub) staleLink = true;
     screenSub = on;
     if (on) screenResend = true;
   } else {
@@ -1444,6 +1544,11 @@ void bleLoop() {
     return;
   }
   bleWasLinked = true;
+  if (staleLink) {
+    staleLink = false;
+    if (BLEConnection *c = Bluefruit.Connection(Bluefruit.connHandle())) c->disconnect();
+    return;
+  }
 
   static char line[208];  // room for "G " + 100 bytes of hex
   static size_t len = 0;
@@ -1902,6 +2007,8 @@ void runCommand(char *c, bool fromBle = false) {
     for (int i = 0; i < labelCount; i++)
       con.printf("%08lx,%s%s\n", (unsigned long)labels[i].id, labels[i].text, hasKey(labels[i]) ? ",key" : "");
     con.println("# end");
+  } else if (!strcmp(c, "bl")) {
+    printBleLog();
   } else if (!strcmp(c, "s")) {
     con.println("# status");
     con.printf("build %s %s\n", __DATE__, __TIME__);
@@ -2040,7 +2147,7 @@ void runCommand(char *c, bool fromBle = false) {
     }
     con.println(ok ? "# G ok" : "# G bad");
   } else if (*c) {
-    con.println("# commands: s=status  d=dump  c=clear survey  l <id> [label]  L=list labels  k <id> [hexkey]  h=history"
+    con.println("# commands: s=status  bl=bluetooth events  d=dump  c=clear survey  l <id> [label]  L=list labels  k <id> [hexkey]  h=history"
                    "  r=raw telegrams  t=track  HCLEAR [h|r|t]=delete history+raw+track (or one)  FORMAT=erase all");
   }
 }
