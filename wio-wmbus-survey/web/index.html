@@ -914,7 +914,57 @@ function setStatus(text, on) {
   $('#status').classList.toggle('on', !!on);
 }
 
+// Phones that have paired reconnect in a few seconds or get stuck, so give up early and try
+// again. The first time needs long enough to type the code.
+const CONNECT_MS = 15000, PAIR_MS = 60000, CONNECT_TRIES = 3;
+let attempt = null;  // the connection being made; fail(err) ends it
+
+const pairedKey = () => 'paired:' + device.id;
+
+async function openTracker(isLive) {
+  const server = await device.gatt.connect();
+  const screenSvc = await server.getPrimaryService(SCREEN_SVC);
+  const nus = await server.getPrimaryService(NUS_SVC);
+  const screenChr = await screenSvc.getCharacteristic(SCREEN_CHR);
+  const keys = await screenSvc.getCharacteristic(KEYS_CHR);
+  const txChr = await nus.getCharacteristic(NUS_TX);
+  const rx = await nus.getCharacteristic(NUS_RX);
+  if (!isLive()) return;
+  screenChr.addEventListener('characteristicvaluechanged', onScreen);
+  txChr.addEventListener('characteristicvaluechanged', onConsole);
+  if (!localStorage.getItem(pairedKey())) setStatus('pairing? check the tracker');
+  await screenChr.startNotifications();  // first time: the phone asks for the code on the tracker's screen
+  await txChr.startNotifications();
+  if (!isLive()) return;
+  keysChr = keys;
+  rxChr = rx;
+}
+
+async function tryConnect(ms) {
+  let timer;
+  const me = {};
+  const ended = new Promise((_, reject) => {
+    me.fail = reject;
+    timer = setTimeout(() => reject(new Error('no answer from the tracker')), ms);
+  });
+  attempt = me;
+  try {
+    await Promise.race([openTracker(() => attempt === me), ended]);
+  } catch (err) {
+    attempt = null;
+    device.gatt.disconnect();  // also stops a connect() still waiting
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+  attempt = null;
+}
+
+let connecting = false, cancelled = false;
+
 async function connect() {
+  connecting = true;
+  cancelled = false;
   try {
     if (!device) {
       device = await navigator.bluetooth.requestDevice({
@@ -923,30 +973,42 @@ async function connect() {
       });
       device.addEventListener('gattserverdisconnected', onDisconnected);
     }
-    setStatus('connecting…');
-    const server = await device.gatt.connect();
-    const screenSvc = await server.getPrimaryService(SCREEN_SVC);
-    const nus = await server.getPrimaryService(NUS_SVC);
-    const screenChr = await screenSvc.getCharacteristic(SCREEN_CHR);
-    keysChr = await screenSvc.getCharacteristic(KEYS_CHR);
-    const txChr = await nus.getCharacteristic(NUS_TX);
-    rxChr = await nus.getCharacteristic(NUS_RX);
-    screenChr.addEventListener('characteristicvaluechanged', onScreen);
-    txChr.addEventListener('characteristicvaluechanged', onConsole);
-    setStatus('pairing? check the tracker');
-    await screenChr.startNotifications();  // first time: the phone asks for the code on the tracker's screen
-    await txChr.startNotifications();
+    $('#connect').textContent = 'Cancel';
+    for (let n = 1; ; n++) {
+      setStatus(n === 1 ? 'connecting…' : `connecting… try ${n} of ${CONNECT_TRIES}`);
+      try {
+        await tryConnect(localStorage.getItem(pairedKey()) ? CONNECT_MS : PAIR_MS);
+        break;
+      } catch (err) {
+        if (cancelled || n === CONNECT_TRIES) throw err;
+        log(`! ${err.message}, trying again`);
+        await new Promise((r) => setTimeout(r, 1000));  // lets the tracker start advertising again
+        if (cancelled) throw err;
+      }
+    }
+    localStorage.setItem(pairedKey(), '1');
     setStatus(device.name || 'connected', true);
     $('#connect').textContent = 'Disconnect';
     setFileButtons(true);
   } catch (err) {
-    setStatus('not connected');
-    log('! ' + err.message);
-    if (device && device.gatt.connected) device.gatt.disconnect();
+    if (device) {
+      localStorage.removeItem(pairedKey());  // it may need the code again
+      device.removeEventListener('gattserverdisconnected', onDisconnected);
+      device = null;  // so Connect searches for the tracker afresh
+    }
+    $('#connect').textContent = 'Connect';
+    setStatus(cancelled ? 'not connected' : 'not connected: ' + err.message);
+    if (!cancelled) log('! ' + err.message);
+  } finally {
+    connecting = false;
   }
 }
 
 function onDisconnected() {
+  if (connecting) {
+    if (attempt) attempt.fail(new Error('the tracker disconnected'));
+    return;
+  }
   keysChr = rxChr = null;
   download = null;
   partial = '';
@@ -956,7 +1018,10 @@ function onDisconnected() {
 }
 
 $('#connect').addEventListener('click', () => {
-  if (device && device.gatt.connected) device.gatt.disconnect();
+  if (connecting) {
+    cancelled = true;
+    if (attempt) attempt.fail(new Error('cancelled'));
+  } else if (device && device.gatt.connected) device.gatt.disconnect();
   else connect();
 });
 
